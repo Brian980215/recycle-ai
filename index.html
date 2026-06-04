@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 班級資源回收分類助手</title>
+    <!-- 引入 TensorFlow.js 和 Teachable Machine 影像庫 -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tfjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h1 { color: #2e7d32; margin-bottom: 10px; }
+        .container {
+            display: flex;
+            gap: 20px;
+            max-width: 1000px;
+            width: 100%;
+            margin-top: 20px;
+        }
+        .box {
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        #webcam-container {
+            width: 320px;
+            height: 240px;
+            background: #ddd;
+            border-radius: 8px;
+            overflow: hidden;
+            transform: scaleX(-1); /* 鏡像修正，讓畫面像照鏡子一樣自然 */
+        }
+        #result-box {
+            font-size: 28px;
+            font-weight: bold;
+            color: #e65100;
+            margin-top: 15px;
+            padding: 10px 20px;
+            border-radius: 8px;
+            background: #fff3e0;
+            width: 80%;
+            text-align: center;
+        }
+        .btn {
+            background-color: #2e7d32;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            font-size: 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.3s;
+            margin-bottom: 20px;
+        }
+        .btn:hover { background-color: #1b5e20; }
+        .stat-card {
+            width: 100%;
+            margin-top: 10px;
+            font-size: 18px;
+        }
+        .progress-bar {
+            background-color: #e0e0e0;
+            border-radius: 4px;
+            height: 20px;
+            width: 100%;
+            overflow: hidden;
+            margin-top: 5px;
+            margin-bottom: 15px;
+        }
+        .progress-fill {
+            background-color: #4caf50;
+            height: 100%;
+            width: 0%;
+            transition: width 0.1s ease;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>♻️ AI 班級資源回收分類助手</h1>
+    <p>資管彈性學習專案：透過前端 AI 進行垃圾分類防呆</p>
+    
+    <!-- 啟動按鈕 -->
+    <button class="btn" type="button" onclick="init()">啟動觀測鏡頭與 AI 模型</button>
+
+    <div class="container">
+        <!-- 左側：即時影像與預測結果 -->
+        <div class="box">
+            <h3>📷 即時偵測畫面</h3>
+            <div id="webcam-container"></div>
+            <div id="result-box">等待系統啟動...</div>
+        </div>
+
+        <!-- 右側：資管數據分析（各類別信心指數） -->
+        <div class="box">
+            <h3>📊 AI 模型信心指數 (數據分析)</h3>
+            <div id="label-container" class="stat-card"></div>
+        </div>
+    </div>
+
+<script type="text/javascript">
+    // 🔗 這裡放入你在 Teachable Machine 訓練好後匯出的模型網址
+    // 注意：目前放的是範例空網址，你需要換成你自己的，程式才認得你的垃圾喔！
+    const URL = "https://teachablemachine.withgoogle.com/models/uO-2Ae4V3/";
+
+    let model, webcam, labelContainer, maxPredictions;
+
+    // 初始化模型與網路攝影機
+    async function init() {
+        document.getElementById("result-box").innerText = "模型載入中，請稍候...";
+        
+        const modelURL = URL + "model.json";
+        const metadataURL = URL + "metadata.json";
+
+        // 載入模型
+        model = await tmImage.load(modelURL, metadataURL);
+        maxPredictions = model.getTotalClasses();
+
+        // 設定攝影機參數 (寬, 高, 是否啟動轉向)
+        const flip = true; 
+        webcam = new tmImage.Webcam(320, 240, flip); 
+        await webcam.setup(); // 請求攝影機權限
+        await webcam.play();
+        window.requestAnimationFrame(loop);
+
+        // 將攝影機畫面塞入網頁中的容器
+        document.getElementById("webcam-container").appendChild(webcam.canvas);
+        
+        // 動態產生右側的數據條
+        labelContainer = document.getElementById("label-container");
+        labelContainer.innerHTML = ""; // 清空文字
+        for (let i = 0; i < maxPredictions; i++) {
+            labelContainer.appendChild(document.createElement("div"));
+        }
+    }
+
+    // 持續刷新的主迴圈
+    async function loop() {
+        webcam.update(); // 更新攝影機畫面
+        await predict();  // 進行 AI 預測
+        window.requestAnimationFrame(loop);
+    }
+
+    // 進行預測並更新網頁畫面
+    async function predict() {
+        // 讓模型去認攝影機的畫布(canvas)
+        const prediction = await model.predict(webcam.canvas);
+        
+        let highestClassName = "";
+        let highestProbability = 0;
+
+        for (let i = 0; i < maxPredictions; i++) {
+            const className = prediction[i].className;
+            const probability = prediction[i].probability.toFixed(2); // 取到小數點後兩位
+            
+            // 轉換成百分比顯示
+            const percentage = (probability * 100).toFixed(0);
+
+            // 更新右側數據條與文字
+            labelContainer.childNodes[i].innerHTML = `
+                <strong>${className}</strong>: ${percentage}%
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width: ${percentage}%; background-color: ${getBarColor(className)}"></div>
+                </div>
+            `;
+
+            // 找出機率最高的那一個類別
+            if (prediction[i].probability > highestProbability) {
+                highestProbability = prediction[i].probability;
+                highestClassName = className;
+            }
+        }
+
+        // 更新左側大大的預測結果提示
+        if (highestProbability > 0.7) { // 信心度大於 70% 才顯示，避免亂跳
+            document.getElementById("result-box").innerText = `偵測結果：【${highestClassName}】`;
+        } else {
+            document.getElementById("result-box").innerText = "正在辨識中...";
+        }
+    }
+
+    // 依據不同垃圾類別給予數據條不同的顏色 (資管介面優化)
+    function getBarColor(className) {
+        if (className.includes("紙") || className.toLowerCase().includes("paper")) return "#2196f3"; // 藍色
+        if (className.includes("塑") || className.toLowerCase().includes("plastic")) return "#4caf50"; // 綠色
+        if (className.includes("金") || className.toLowerCase().includes("metal")) return "#ff9800"; // 橘色
+        return "#9e9e9e"; // 預設灰色
+    }
+</script>
+
+</body>
+</html>
